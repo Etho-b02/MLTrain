@@ -32,7 +32,7 @@ cd /path/to/your/work/area/
 # only need to do this once
 git clone https://www.github.com/YourGitHubUsername/MLTrain.git
 cd MLTrain/
-git remote add -f mu2e https://www.github.com/Mu2e/TrkQual.git
+git remote add -f mu2e https://www.github.com/Mu2e/MLTrain.git
 
 # do these whenever you are doing new development
 git fetch mu2e main # get the latest and greatest
