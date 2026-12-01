@@ -7,7 +7,10 @@ from EventNtuple branches (scripts/TrkQualTree.C) and runs the models in python.
 made with the models under test, this script checks that the two agree:
 
   A. every track: the features built from the EventNtuple the way the module builds them, scored
-     in python, against the score art wrote;
+     in python, against the score art wrote.  As the module does, it gives 0 to a track with no
+     active hits, a non-finite feature or no tracker-entrance intersection.  The first two are
+     the module's rules since Mu2e/ArtAnalysis#12 (AnalysisMDC2025 v02_03_01): make the
+     EventNtuples with that release or a later one;
   B. the tracks the training would select (scripts/TrkQualTree.C, then the cuts of
      trkqual_train.py): the features built the way the training builds them, scored in python,
      against art's score for the same track.  For each model with a trkqual cut (from a
@@ -177,6 +180,28 @@ def module_features(tracks):
             np.where(has_entrance, tracks["momerr"], NO_ENTRANCE),
             tracks["nmatactive"] / tracks["nactive"],
         ])
+
+
+def module_scores(models, tracks, features):
+    """The scores the module writes: the python score of the module's features, or 0 for a track it does not score.
+
+    TrackQuality_module.cc writes 0 without running the models for a track with no active hits, or
+    with a feature that is not finite in float32, the type it feeds the models.  It runs the models
+    on a track with no tracker-entrance intersection but writes 0.  Returns the scores and, for each
+    of these reasons, the tracks that got 0 for it.
+    """
+    no_active = tracks["nactive"] == 0
+    with np.errstate(over="ignore", invalid="ignore"):
+        finite = np.isfinite(features.astype(np.float32)).all(axis=1)
+    zero = {"no_active_hits": no_active,
+            "non_finite_feature": ~no_active & ~finite,
+            "no_tracker_entrance": ~no_active & finite & ~tracks["has_entrance"]}
+    scored = ~no_active & finite & tracks["has_entrance"]
+    python = {branch: np.zeros(len(features), dtype=np.float32) for branch in models}
+    if scored.any():
+        for branch, values in score(models, features[scored]).items():
+            python[branch][scored] = values
+    return python, zero
 
 
 def match_tracks(tracks, selected):
@@ -455,15 +480,12 @@ def main():
     # A. the module's features, every track
     tracks = read_ntuples(files, list(models))
     features = module_features(tracks)
-    if np.isinf(features).any():
-        sys.exit("trkqual_check_art: a track has an infinite feature, which the module cannot score")
-    python = score(models, features)
-    for branch in models:
-        python[branch][~tracks["has_entrance"]] = 0.0  # the module's score for a track with no tracker entrance
+    python, zero = module_scores(models, tracks, features)
+    module_zero = {reason: int(tracks_zero.sum()) for reason, tracks_zero in zero.items()}
     art = {branch: tracks[branch] for branch in models}
     result_a = compare(art, python, args.tolerance)
-    tt.log(f"{len(files)} EventNtuple files, {len(features)} tracks, "
-           f"{int((~tracks['has_entrance']).sum())} with no tracker-entrance intersection")
+    tt.log(f"{len(files)} EventNtuple files, {len(features)} tracks; the module writes 0 for "
+           + ", ".join(f"{n} with {reason.replace('_', ' ')}" for reason, n in module_zero.items()))
     report("A. art against python, features as the TrackQuality module builds them, all tracks:",
            result_a, args.tolerance)
     failures += [f"A {b}" for b, r in result_a.items() if r["differ"]]
@@ -529,7 +551,7 @@ def main():
         json.dump({"config": args.config, "ntuples": [str(f) for f in files], "tolerance": args.tolerance,
                    "models": {b: {"model_file": str(m.path.resolve()), "sha256": m.sha256} for b, m in models.items()},
                    "auc_art": aucs,
-                   "all_tracks": result_a, "selected_tracks": result_b,
+                   "all_tracks": result_a, "module_zero": module_zero, "selected_tracks": result_b,
                    "selected": {"tracks": int(len(match)), "matched": int(matched.sum()), "ambiguous": ambiguous},
                    "feature_differences": feature_differences, "efficiency": efficiency,
                    "timing": timings, "failures": failures}, f, indent=2)

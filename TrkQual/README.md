@@ -70,7 +70,7 @@ The ```*plots.root``` files are then named after the model files. Every ```summa
 ### Checking art's Scores Against the Training
 Before new model files go into ArtAnalysis, check that the ```TrackQuality``` module gives the training's scores. It builds the features from the ```KalSeed``` in C++ and runs the models with ONNXRuntime and XGBoost's C API, while the training builds them from EventNtuple branches in python. ```trkqual_check_art.py``` compares the two, track by track. It does not run art itself: you first make EventNtuples with the new models in art, as below, and the script reads the scores art wrote into them. A few files are enough: nothing needs to run on the grid.
 
-First make the EventNtuples. Put the new model files where ```MU2E_SEARCH_PATH``` finds them, and add their scores to the EventNtuple as named branches (```check_v3.0.fcl```):
+First make the EventNtuples. Put the new model files where ```MU2E_SEARCH_PATH``` finds them, and add their scores to the EventNtuple as named branches (```check_v3.0.fcl```, for AnalysisMDC2025 v02_03_01 or later):
 
 ```
 #include "EventNtuple/fcl/from_mcs-mockdata.fcl"
@@ -79,12 +79,12 @@ First make the EventNtuples. Put the new model files where ```MU2E_SEARCH_PATH``
 physics.producers.TrkQualNew : @local::TrkQualAll
 physics.producers.TrkQualNew.onnxFilename : "ArtAnalysis/TrkDiag/data/TrkQual_ANN1_v3.0.onnx"
 physics.producers.TrkQualNew.xgbFilename : "ArtAnalysis/TrkDiag/data/TrkQual_BDT1_v3.0.ubj"
-physics.EventNtuplePath : [ @sequence::EventNtuple.Path, TrkQualNew ]
+physics.EventNtuplePath : [ @sequence::physics.EventNtuplePath, TrkQualNew ]
 
-physics.analyzers.EventNtuple.trk.fits[0].trkQualLeaves : [
-  { leafname : "_ann_v3_0" inputTag : "TrkQualNew:ANN" modelVersion : "TrkQual_ANN1_v3" },
-  { leafname : "_bdt_v3_0" inputTag : "TrkQualNew:BDT" modelVersion : "TrkQual_BDT1_v3" }
-]
+# their scores as two more branches, trkqual_ann_v3_0 and trkqual_bdt_v3_0, beside the release's trkqual and trkqual_bdt
+physics.analyzers.EventNtuple.trk.fits[0].mvaTags          : [ @sequence::All.mvaTags,          "TrkQualNew:ANN", "TrkQualNew:BDT" ]
+physics.analyzers.EventNtuple.trk.fits[0].mvaBranches      : [ @sequence::All.mvaBranches,      "qual_ann_v3_0",  "qual_bdt_v3_0"  ]
+physics.analyzers.EventNtuple.trk.fits[0].mvaModelVersions : [ @sequence::All.mvaModelVersions, "ANN1_v3.0",      "BDT1_v3.0"      ]
 physics.analyzers.EventNtuple.trk.fillHits : false
 ```
 
@@ -118,14 +118,16 @@ It compares art's score with the python score of the same model file:
 * on every track, with the features built as the module builds them, and
 * on the tracks the training selects (```scripts/TrkQualTree.C``` run on the new EventNtuples), with the features built as the training builds them.
 
+Like the module, the check gives 0 to a track with no tracker-entrance intersection, no active hits or a non-finite feature. The module has done the last two since Mu2e/ArtAnalysis#12 (AnalysisMDC2025 v02_03_01), so EventNtuples made with an older release fail the check on such tracks.
+
 For each model with a trkqual cut, it also compares the high-quality efficiency at the cut. The cut comes from ```--cut BRANCH=VALUE```, or from a ```summary.json``` given with ```--summary``` (repeatable). The summary must record the same model file, matched by its SHA-256, so a copy of the file is found too. The script writes ```check_art.json```, and exits non-zero if any track's scores differ. Any ```--leaf``` can be checked this way, including the models already in ArtAnalysis.
 
-To compare versions, add each version's models to the fcl as more named branches: one ```TrkQualAll``` producer per version, as in ```EventNtuple/fcl/from_mcs-mixed_trkQualCompare.fcl```. Then give each branch its own ```--leaf```, and add ```--plots```. For v2.0 against v3.0, with the cuts of both at 99% rejection on the v3.0 training sample (```out/v2.0_on_v3.0``` above):
+To compare versions, give each version's branches their own ```--leaf```, and add ```--plots```. The release's own models are already in the EventNtuple, as ```trkqual``` (ANN) and ```trkqual_bdt``` (BDT); they are v2.0 in AnalysisMDC2025 v02_04_00. Add any other version as one more ```TrkQualAll``` producer and two more ```mvaTags``` entries, as for ```TrkQualNew``` above. For the release's v2.0 against v3.0, with the cuts of both at 99% rejection on the v3.0 training sample (```out/v2.0_on_v3.0``` above):
 
 ```
 ./trkqual_check_art.py configs/v3.0.yaml --ntuples nts.list \
-    --leaf trkqual_ann_v2_0=../../ArtAnalysis/TrkDiag/data/TrkQual_ANN1_v2.0.onnx \
-    --leaf trkqual_bdt_v2_0=../../ArtAnalysis/TrkDiag/data/TrkQual_BDT1_v2.0.ubj \
+    --leaf trkqual=../../ArtAnalysis/TrkDiag/data/TrkQual_ANN1_v2.0.onnx \
+    --leaf trkqual_bdt=../../ArtAnalysis/TrkDiag/data/TrkQual_BDT1_v2.0.ubj \
     --leaf trkqual_ann_v3_0=out/v3.0/model/TrkQual_ANN1_v3.0.onnx \
     --leaf trkqual_bdt_v3_0=out/v3.0/model/TrkQual_BDT1_v3.0.ubj \
     --summary out/v3.0/summary.json --summary out/v2.0_on_v3.0/summary.json \
