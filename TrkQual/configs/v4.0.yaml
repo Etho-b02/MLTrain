@@ -1,6 +1,6 @@
 # TrkQual training configuration, v4.0
 #
-# Trained on MDC2025au. The FlateMinus sample behind the training dataset
+# Trained on MDC2025be. The FlateMinus sample behind the training dataset
 # (dts.mu2e.FlateMinus.MDC2025ap) was generated at 70-120 MeV/c, i.e. it
 # extends above 105 MeV/c, which v2.0's MDC2020aw sample did not.
 
@@ -15,7 +15,7 @@ tree_musing: AnalysisMDC2025
 
 datasets:
   training:   nts.mu2e.FlateMinusMix1BB.MDC2025be_best_v2_0.root
-  validation: nts.mu2e.CeMLeadingLogMix1BB.MDC2025au_best_v1_1.root
+  validation: nts.mu2e.CeMLeadingLogMix1BB.MDC2025be_best_v2_0.root
   mock:       nts.mu2e.ensembleMDS3cMix1BB.MDC2025au_best_v1_1.root
 
 # Only tracks from the generated primary are used for training
